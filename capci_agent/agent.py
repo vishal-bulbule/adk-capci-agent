@@ -32,10 +32,14 @@ capci_toolset = McpToolset(
         url=CAPCI_MCP_URL,
         headers={
             "x-api-key": CAPCI_API_KEY,
-            # Downscaled inline image + full-res URL. Without this, the server
-            # returns full-res base64 which Gemini re-ingests as text and blows
-            # past its token limit (400 INVALID_ARGUMENT). Required for ADK/Gemini.
-            "x-capci-inline": "preview",
+            # This User-Agent does double duty: it identifies the client as ADK in
+            # Capci's analytics AND tells the Capci MCP server to skip the inline
+            # image block. ADK's dev UI renders the markdown image from previewUrl
+            # (in the model's text), not the tool-result block — so the server
+            # auto-suppresses the block for a "google-adk"/"capci-adk" User-Agent,
+            # avoiding ~50K tokens/image of Gemini context waste. No x-capci-inline
+            # header needed (it would still override if you set one).
+            "User-Agent": "capci-adk-agent/1.0 (google-adk)",
             "Accept": "application/json, text/event-stream",
             "Content-Type": "application/json",
         },
@@ -45,7 +49,10 @@ capci_toolset = McpToolset(
 
 root_agent = Agent(
     name="capci_agent",
-    model="gemini-2.5-flash",
+    # gemini-2.5-pro: reliable native tool-calling. gemini-2.5-flash tends to LOOP
+    # (fire a second create_diagram on its own) which stalls the run — that was the
+    # "response never comes back", not the image size.
+    model="gemini-2.5-pro",
     description=(
         "A simple ADK agent connected to the CapCI MCP server."
     ),
@@ -62,12 +69,12 @@ For this test:
 3. Report any authentication, validation, or MCP connection errors clearly.
 4. Keep test requests simple.
 
-When a tool returns an image, display it inline as a markdown image on its
-own line, using the exact viewUrl from the tool result, then add a download
-link below it:
-    ![<title>](<viewUrl>)
+When a tool returns an image, display it inline as a markdown image on its own
+line using the exact previewUrl from the tool result (a right-sized inline copy),
+then a download link below it. Use ONLY the URLs the tool returned verbatim —
+never modify or append to them:
+    ![<title>](<previewUrl>)
     [Download](<downloadUrl>)
-Use only the URLs the tool returned; never invent a URL.
 """,
     tools=[capci_toolset],
 )

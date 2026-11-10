@@ -69,20 +69,21 @@ capci_toolset = McpToolset(
         url="https://mcp.capci.app/mcp",
         headers={
             "x-api-key": CAPCI_API_KEY,
-            # Downscaled inline image + full-res URL. Without this, the server
-            # returns full-res base64 which Gemini re-ingests as text and blows
-            # past its token limit. Required for ADK/Gemini hosts.
-            "x-capci-inline": "preview",
+            # Identifies the client as ADK. The Capci server sees this and returns a
+            # URL preview instead of a full-res inline block — which ADK can't render
+            # (it shows the model's markdown image), and which Gemini would otherwise
+            # re-ingest as text and blow past its token limit. No extra header needed.
+            "User-Agent": "capci-adk-agent/1.0 (google-adk)",
         },
     ),
 )
 
 root_agent = Agent(
-    model="gemini-2.5-flash",   # switch to gemini-2.5-pro if you see code-style tool calls
+    model="gemini-2.5-pro",   # reliable native tool-calling (flash tends to loop / emit code-style calls)
     name="capci_agent",
     instruction=(
         "After a tool returns an image, display it as a markdown image using "
-        "the viewUrl, then a [Download](downloadUrl) link below it."
+        "the previewUrl (a right-sized inline copy), then a [Download](downloadUrl) link below it."
     ),
     tools=[capci_toolset],
 )
@@ -113,9 +114,10 @@ adk-capci-agent/
 ## Troubleshooting
 
 **`400 INVALID_ARGUMENT: input token count exceeds the maximum`** — the tool
-returned a full-res base64 image and Gemini re-ingested it as text. Add the
-`x-capci-inline: preview` header (shown above) so the server sends a small inline
-image plus the full-res URL.
+returned a full-res base64 image and Gemini re-ingested it as text. The server
+skips that inline block automatically when it sees the ADK `User-Agent` (shown
+above), serving a URL preview instead — make sure that header is set. To force it
+on any client, send `x-capci-inline: 0` (no block, URL only).
 
 **`UNEXPECTED_TOOL_CALL: print(agent.create_diagram(...))`** — the model wrote the
 tool call as code instead of a real function call. This is a `gemini-2.5-flash`
